@@ -20,7 +20,7 @@ Open `/admin/view` and enter the PIN.
 
 1. Zoom to your building and tap the window, or paste its coordinates. Drag **L** and **R** to the edges of what you can see, and set how high up you are.
 2. Draw the rooftops. The strip shows the view from the window, with the planes that are there right now. You can lay a photo behind it and trace it. The photo never leaves your browser.
-3. Add landmarks, so the board can say `OVER CITY HALL`.
+3. Add landmarks, so the board can say `OVER CHRYSLER`.
 
 Look out of the window while you do it. If you can see a plane that is grey on the strip, or can't see a yellow one, adjust the line.
 

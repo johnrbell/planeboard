@@ -78,7 +78,7 @@ const REACH=120;
 const px=(ll)=>map.project(ll), ll=(p)=>map.unproject(p);
 const out=(az,d)=>{const c=px([v.lat,v.lon]);return ll([c.x+Math.sin(az*RAD)*d,c.y-Math.cos(az*RAD)*d]);};
 const aim=(p)=>{const c=px([v.lat,v.lon]),q=px(p);return r1(norm(Math.atan2(q.x-c.x,c.y-q.y)/RAD));};
-let eye,left,right,wedge,rays=[],spots=[];
+let eye,left,right,wedge,rays=[];
 function shape(){
   const w=norm(v.viewRight-v.viewLeft),pts=[[v.lat,v.lon]];
   for(let i=0;i<=40;i++)pts.push(out(v.viewLeft+w*i/40,4000));
@@ -86,7 +86,7 @@ function shape(){
   v.landmarks.forEach((m,i)=>{if(m.lat!=null)m.az=aim([m.lat,m.lon]);rays[i].setLatLngs([[v.lat,v.lon],m.lat!=null?[m.lat,m.lon]:out(m.az,4000)]);});
 }
 function drawMap(){
-  layer.clearLayers();rays=[];spots=[];
+  layer.clearLayers();rays=[];
   $('mapHelp').textContent=aiming?'Tap the landmark on the map.':v?'Drag the blue dot onto the window. Drag L and R to the left and right edges of what you can see.':'Zoom in to your building and tap the window.';
   $('map').classList.toggle('aim',aiming||!v);$('rest').hidden=!v;
   if(!v)return;
@@ -94,6 +94,7 @@ function drawMap(){
   v.landmarks.forEach((m,i)=>{
     rays[i]=L.polyline([],{color:'#c2410c',weight:1.5,dashArray:'5 5',interactive:false}).addTo(layer);
     if(m.lat!=null){const s=L.marker([m.lat,m.lon],{icon:L.divIcon({className:'',html:'<div class="spot"></div>',iconAnchor:[8,8],iconSize:null}),draggable:true,title:m.name}).addTo(layer);
+      const t=document.createElement('b');t.textContent=m.name;s.bindTooltip(t,{permanent:true,direction:'top',offset:[0,-8]});
       s.on('drag',()=>{const p=s.getLatLng();m.lat=p.lat;m.lon=p.lng;shape();strip();changed();});}
   });
   const at=(a,c,t,half)=>L.marker(a,{icon:L.divIcon({className:'',html:`<div class="${c}">${t}</div>`,iconAnchor:[half,half],iconSize:null}),draggable:true,zIndexOffset:500});
@@ -186,7 +187,7 @@ async function look(){
 function marks(){
   $('marks').replaceChildren(...v.landmarks.map((m,i)=>{
     const d=document.createElement('div');d.className='mark';
-    const n=document.createElement('input');n.type='text';n.maxLength=12;n.value=m.name;n.setAttribute('aria-label','Landmark name');n.oninput=()=>{m.name=n.value.toUpperCase();strip();changed();};
+    const n=document.createElement('input');n.type='text';n.maxLength=12;n.value=m.name;n.setAttribute('aria-label','Landmark name');n.oninput=()=>{m.name=n.value.toUpperCase();strip();changed();};n.onchange=drawMap;
     const w=document.createElement('input');w.type='number';w.min=1;w.max=120;w.step=.5;w.value=m.half*2;w.oninput=()=>{const x=Number(w.value)/2;if(x>=.5&&x<=60){m.half=x;strip();changed();}};
     const l=document.createElement('label');l.append(w,' ° wide');
     const b=document.createElement('button');b.className='btn';b.textContent='Remove';b.onclick=()=>{v.landmarks.splice(i,1);changed();all();};

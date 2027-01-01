@@ -18,13 +18,19 @@ It prints the address of the board, the address for drawing your view, and a PIN
 
 Open `/admin/view` and enter the PIN.
 
-1. Zoom to your building and tap the window, or paste its coordinates. Drag **L** and **R** to the edges of what you can see, and set how high up you are.
-2. Draw the rooftops. The strip shows the view from the window, with the planes that are there right now. You can lay a photo behind it and trace it. The photo never leaves your browser.
-3. Add landmarks, so the board can say `OVER CHRYSLER`.
+**Place the window.** Zoom to your building and tap the window, or paste its coordinates. Drag **L** and **R** to the edges of what you can see, and set how high up you are.
+
+![A map with the view drawn across Manhattan from a park in Queens](docs/map.png)
+
+**Draw the rooftops.** The strip shows the view from the window, with the planes that are there right now. Yellow ones should be visible, grey ones are hidden. You can lay a photo behind it and trace it. The photo never leaves your browser.
+
+**Add landmarks**, so the board can say `OVER CHRYSLER`.
+
+![The skyline strip with live planes, and the landmark list](docs/skyline.png)
 
 Look out of the window while you do it. If you can see a plane that is grey on the strip, or can't see a yellow one, adjust the line.
 
-![Drawing the skyline](docs/editor.png)
+The example is Gantry Plaza State Park in Queens, looking at Manhattan.
 
 ## Your location stays private
 

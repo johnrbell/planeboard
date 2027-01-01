@@ -1,0 +1,5 @@
+.DS_Store
+node_modules
+# Where your window is. Never commit it: it gives away your home address.
+*.local.json
+planeboard-view*.json

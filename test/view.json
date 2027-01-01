@@ -1,0 +1,6 @@
+{
+  "lat": 40.758, "lon": -73.9855, "eyeFeet": 200, "viewLeft": 340, "viewRight": 70, "maxElev": 60, "searchNm": 20,
+  "roofline": [[340, 4], [10, 12], [40, 6]],
+  "landmarks": [{ "name": "TALL TOWER", "az": 0, "half": 3 }, { "name": "BRIDGE", "az": 50, "half": 5 }],
+  "weatherStation": "KNYC", "zone": "America/New_York"
+}

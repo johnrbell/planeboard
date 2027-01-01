@@ -1,0 +1,16 @@
+# Wait up to 2 min for the monitor, which can wake up later than the computer.
+for i in $(seq 120); do
+  xrandr | grep -q " connected" && break
+  sleep 1
+done
+xset s off -dpms s noblank
+openbox &
+for i in $(seq 60); do
+  node -e 'fetch("http://localhost/healthz").then(()=>process.exit(0),()=>process.exit(1))' && break
+  sleep 1
+done
+# Reopen the browser if it ever crashes.
+while true; do
+  chromium --kiosk --no-first-run --noerrdialogs --disable-session-crashed-bubble --disable-pinch --password-store=basic http://localhost/kiosk
+  sleep 3
+done

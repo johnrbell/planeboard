@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane board admin</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--card:#fff;--ink:#1d1d1b;--dim:#6a675f;--line:#dedad0;--go:#1f5fbf;--bad:#b3341d}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--ink:#f1eee6;--dim:#a29d92;--line:#35332f;--go:#7fb0ff;--bad:#ff9b85}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:24px 16px 48px}h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;width:100%;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}
+.row:first-child{border-top:0}button.row{cursor:pointer}a.row{text-decoration:none}.row span:first-child{overflow-wrap:anywhere}.dim{color:var(--dim);font-size:15px}
+form{padding:16px}label{display:block;margin:0 0 6px}input[type=text],input[type=password]{width:100%;padding:12px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
+.check{display:flex;gap:8px;align-items:center;margin:10px 0}.btn{padding:12px 18px;font:inherit;font-weight:600;border:1px solid var(--go);border-radius:8px;background:none;color:var(--go);cursor:pointer}
+.btn:disabled{opacity:.5}#msg{min-height:1.5em;margin:12px 0}.bad{color:var(--bad)}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Plane board</h1><p class="dim" id="now"></p><p id="msg" role="status"></p>
+<form id="login" class="card"><label for="pin">Admin PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"><p><button class="btn">Open</button></p></form>
+<div id="panel" hidden>
+  <div id="see"><h2>What the window can see</h2><div class="card"><a class="row" href="/admin/view"><span id="viewText"></span><span class="dim">Open map</span></a></div></div>
+  <div id="wifi">
+  <h2>Choose a Wi-Fi network</h2><div class="card" id="nets"></div>
+  <p><button class="btn" id="scan">Look again</button></p>
+  <form id="join" class="card" hidden>
+    <div id="nameRow"><label for="ssid">Network name</label><input id="ssid" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></div>
+    <div id="pwRow"><label for="pw" id="pwLabel">Password</label><input id="pw" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+    <label class="check"><input type="checkbox" id="show"> Show password</label></div>
+    <button class="btn" id="go">Connect</button></form>
+  <h2>Saved networks</h2><div class="card" id="saved"></div>
+</div></div></main>
+<script>
+const $=(i)=>document.getElementById(i);let pin=sessionStorage.pin||'',picked=null,timer;
+const say=(t,bad)=>{$('msg').textContent=t||'';$('msg').className=bad?'bad':'';};
+async function api(name,data){
+  const r=await fetch('/api/admin/'+name,{method:data?'POST':'GET',headers:{'x-pin':pin,...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+  const j=await r.json();if(!r.ok){const e=new Error(j.error);e.status=r.status;throw e;}return j;
+}
+function row(tag,left,right){const b=document.createElement(tag);b.className='row';for(const [t,c] of [[left,''],[right,'dim']]){const s=document.createElement('span');s.textContent=t;s.className=c;b.append(s);}return b;}
+function nets(list,current){
+  $('nets').replaceChildren(...list.map((n)=>{const b=row('button',n.ssid,n.ssid===current?'Connected':n.signal>65?'Strong':n.signal>40?'OK':'Weak');b.type='button';b.onclick=()=>pick(n);return b;}));
+  const other=row('button','Other network...','');other.type='button';other.onclick=()=>pick(null);$('nets').append(other);
+}
+function pick(n){picked=n;$('join').hidden=false;$('nameRow').hidden=!!n;$('ssid').value=n?n.ssid:'';$('pw').value='';
+  $('pwRow').hidden=!!n&&(n.security==='open'||n.security==='owe');$('pwLabel').textContent=n?'Password for '+n.ssid:'Password';$('join').scrollIntoView({behavior:'smooth',block:'center'});(n?$('pw'):$('ssid')).focus();}
+function show(s){
+  $('login').hidden=true;$('panel').hidden=false;
+  $('viewText').textContent=s.hasView?'Change the view':'Draw your view';$('wifi').hidden=!s.managed;$('see').hidden=s.mode==='setup';
+  if(!s.managed){$('now').textContent='';return;}
+  $('now').textContent=s.hasCard===false?'No working Wi-Fi card found.'+(s.wired?' Using the network cable.':''):s.mode==='connecting'?'Joining '+s.target+'...':s.current?'On Wi-Fi: '+s.current:s.wired?'Using the network cable':'Not on Wi-Fi yet';
+  if(s.mode!=='connecting'&&s.error)say(s.error,true);
+  $('go').disabled=s.mode==='connecting';nets(s.networks,s.current);
+  $('saved').replaceChildren(...(s.saved.length?s.saved.map((n)=>{const r=row('div',n.ssid,'');const b=document.createElement('button');b.className='btn';b.textContent='Forget';
+    b.onclick=async()=>{if(!confirm('Forget '+n.ssid+'?'))return;try{await api('forget',{uuid:n.uuid});load();}catch(e){say(e.message,true);}};r.lastChild.replaceWith(b);return r;}):[row('div','None yet','')]));
+}
+async function load(){clearTimeout(timer);let wait=8000;
+  try{const s=await api('status');show(s);if(s.mode==='connecting')wait=2000;else if($('msg').dataset.join){delete $('msg').dataset.join;if(!s.error)say('Connected.');}}
+  catch(e){if(e.status===401||e.status===429){sessionStorage.removeItem('pin');$('login').hidden=false;$('panel').hidden=true;if(pin)say(e.message,true);return;}}
+  timer=setTimeout(load,wait);}
+async function scan(){$('scan').disabled=true;try{await api('scan',{});await load();}catch(e){say(e.message,true);}$('scan').disabled=false;}
+$('login').onsubmit=async(e)=>{e.preventDefault();pin=$('pin').value.trim();say('');await load();if(!$('panel').hidden){sessionStorage.pin=pin;if(location.hash==='#view'&&!$('see').hidden)return location.replace('/admin/view');if(!$('wifi').hidden)scan();}};
+$('scan').onclick=scan;$('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password';};
+$('join').onsubmit=async(e)=>{e.preventDefault();
+  try{await api('connect',{ssid:picked?picked.ssid:$('ssid').value,password:$('pwRow').hidden?'':$('pw').value,hidden:!picked});
+    $('pw').value='';$('join').hidden=true;$('msg').dataset.join='1';say("Trying it now. If your phone drops off the setup network, that's normal: check the board's screen.");setTimeout(load,2500);}
+  catch(e){say(e.message,true);}};
+if(pin)load();
+</script></body></html>

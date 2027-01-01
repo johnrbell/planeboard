@@ -1,0 +1,10 @@
+{
+  "name": "planeboard",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "PORT=${PORT:-8080} node app/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

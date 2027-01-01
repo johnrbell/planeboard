@@ -1,0 +1,210 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Draw your view</title>
+<link rel="stylesheet" href="/vendor/leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--card:#fff;--ink:#1d1d1b;--dim:#6a675f;--line:#dedad0;--go:#1f5fbf;--bad:#b3341d}
+@media(prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--ink:#f1eee6;--dim:#a29d92;--line:#35332f;--go:#7fb0ff;--bad:#ff9b85}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:20px 16px 110px}h1{font-size:26px;margin:0}h2{font-size:19px;margin:30px 0 4px}p{margin:0 0 10px}
+a{color:var(--go)}.dim{color:var(--dim);font-size:15px}
+#map{height:min(62vh,560px);border:1px solid var(--line);border-radius:12px;z-index:0}#map.aim{cursor:crosshair}
+#strip{display:block;width:100%;border-radius:12px;background:#16202c;touch-action:none;cursor:crosshair}
+.line{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:10px 0}
+input[type=text],input[type=number]{padding:10px;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit}
+input[type=number]{width:6.2em}input[type=text]{flex:1;min-width:12em}input[type=range]{flex:1;min-width:9em}
+.btn{display:inline-block;padding:10px 16px;font:inherit;font-weight:600;border:1px solid var(--go);border-radius:8px;background:none;color:var(--go);cursor:pointer}
+.btn.main{background:var(--go);color:var(--bg)}.btn:disabled{opacity:.5}.btn input{display:none}
+.mark{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.mark:first-child{border-top:0}.mark input[type=text]{min-width:5em}.mark label{white-space:nowrap}.mark input[type=number]{width:4.4em}.mark .btn{padding:10px 12px}
+#bar{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;z-index:5}
+#bar>div{max-width:928px;margin:0 auto;display:flex;gap:14px;align-items:center}#msg{flex:1}.bad{color:var(--bad)}[hidden]{display:none!important}
+.edge{width:30px;height:30px;border-radius:50%;background:#ffc93c;border:2px solid #1d1d1b;color:#1d1d1b;font:700 14px/26px system-ui;text-align:center}
+.eye{width:22px;height:22px;border-radius:50%;background:#1f5fbf;border:3px solid #fff;box-shadow:0 0 0 1px #1d1d1b}
+.spot{width:16px;height:16px;background:#c2410c;border:2px solid #fff;box-shadow:0 0 0 1px #1d1d1b}
+</style></head><body><main>
+<p class="dim"><a href="/admin">Plane board admin</a></p>
+<h1>Draw your view</h1>
+
+<h2>1. Where is the window?</h2>
+<p class="dim" id="mapHelp"></p>
+<div class="line"><input type="text" id="coords" placeholder="Or paste coordinates, like 40.7580, -73.9855" autocomplete="off"><button class="btn" id="jump">Go there</button></div>
+<div id="map"></div>
+<div class="line"><label>Eye height above the ground <input type="number" id="eye" min="0" max="15000"> ft</label><span class="dim">About 10 ft for each floor.</span></div>
+
+<div id="rest" hidden>
+<h2>2. What blocks the sky?</h2>
+<p class="dim">This is the view from the window, left edge to right edge. Drag across it to draw the rooftops. Planes below the line stay off the board.</p>
+<canvas id="strip"></canvas>
+<p class="dim" id="sky"></p>
+<div class="line"><label class="btn">Trace over a photo<input type="file" id="photo" accept="image/*"></label>
+<label>Ignore planes higher than <input type="number" id="top" min="5" max="90">&deg;</label></div>
+<div class="line" id="level" hidden><label for="hz">Horizon</label><input type="range" id="hz" min="0" max="1" step=".005" value=".6"><button class="btn" id="noPhoto">Remove photo</button></div>
+<p class="dim" id="photoHelp" hidden>Use a panorama cropped to the window's left and right edges. Slide the horizon until eye level in the photo sits on the 0&deg; line. The photo stays in this browser and is never uploaded.</p>
+
+<h2>3. Landmarks</h2>
+<p class="dim">Named things in the view, so the board can say "over" or "left of" them.</p>
+<div id="marks"></div>
+<button class="btn" id="addMark">Add one on the map</button>
+
+<h2>Keep a copy</h2>
+<p class="dim">The file holds your exact location. Share it only with people who may know where you live.</p>
+<div class="line"><button class="btn" id="down">Download this view</button></div>
+</div>
+<div class="line"><label class="btn">Load a view file<input type="file" id="up" accept=".json,application/json"></label></div>
+</main>
+<div id="bar"><div><span id="msg" role="status"></span><button class="btn main" id="save" disabled>Save view</button></div></div>
+
+<script src="/vendor/leaflet.js"></script>
+<script>
+const $=(i)=>document.getElementById(i), pin=sessionStorage.pin||'';
+if(!pin)location.replace('/admin#view');
+const norm=(d)=>((d%360)+360)%360, r1=(n)=>Math.round(n*10)/10, RAD=Math.PI/180;
+const say=(t,bad)=>{$('msg').textContent=t||'';$('msg').className=bad?'bad':'';};
+async function api(name,data){
+  const r=await fetch('/api/admin/'+name,{method:data?'POST':'GET',headers:{'x-pin':pin,...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});
+  const j=await r.json();if(r.status===401){sessionStorage.removeItem('pin');location.replace('/admin');}
+  if(!r.ok)throw new Error(j.error);return j;
+}
+
+let v=null, aiming=false, planes=[], dirty=false;
+const changed=()=>{dirty=true;$('save').disabled=!v;say('Not saved yet.');};
+addEventListener('beforeunload',(e)=>{if(dirty)e.preventDefault();});
+
+// ---- Map
+const map=L.map('map',{worldCopyJump:true}).setView([25,0],2);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+const layer=L.layerGroup().addTo(map), icon=(c,t)=>L.divIcon({className:'',html:`<div class="${c}">${t||''}</div>`,iconSize:null});
+const REACH=120;
+// The map keeps angles true, so compass directions can be read straight off the screen.
+const px=(ll)=>map.project(ll), ll=(p)=>map.unproject(p);
+const out=(az,d)=>{const c=px([v.lat,v.lon]);return ll([c.x+Math.sin(az*RAD)*d,c.y-Math.cos(az*RAD)*d]);};
+const aim=(p)=>{const c=px([v.lat,v.lon]),q=px(p);return r1(norm(Math.atan2(q.x-c.x,c.y-q.y)/RAD));};
+let eye,left,right,wedge,rays=[],spots=[];
+function shape(){
+  const w=norm(v.viewRight-v.viewLeft),pts=[[v.lat,v.lon]];
+  for(let i=0;i<=40;i++)pts.push(out(v.viewLeft+w*i/40,4000));
+  wedge.setLatLngs(pts);
+  v.landmarks.forEach((m,i)=>{if(m.lat!=null)m.az=aim([m.lat,m.lon]);rays[i].setLatLngs([[v.lat,v.lon],m.lat!=null?[m.lat,m.lon]:out(m.az,4000)]);});
+}
+function drawMap(){
+  layer.clearLayers();rays=[];spots=[];
+  $('mapHelp').textContent=aiming?'Tap the landmark on the map.':v?'Drag the blue dot onto the window. Drag L and R to the left and right edges of what you can see.':'Zoom in to your building and tap the window.';
+  $('map').classList.toggle('aim',aiming||!v);$('rest').hidden=!v;
+  if(!v)return;
+  wedge=L.polygon([],{color:'#c98a00',weight:2,fillColor:'#ffc93c',fillOpacity:.22,interactive:false}).addTo(layer);
+  v.landmarks.forEach((m,i)=>{
+    rays[i]=L.polyline([],{color:'#c2410c',weight:1.5,dashArray:'5 5',interactive:false}).addTo(layer);
+    if(m.lat!=null){const s=L.marker([m.lat,m.lon],{icon:L.divIcon({className:'',html:'<div class="spot"></div>',iconAnchor:[8,8],iconSize:null}),draggable:true,title:m.name}).addTo(layer);
+      s.on('drag',()=>{const p=s.getLatLng();m.lat=p.lat;m.lon=p.lng;shape();strip();changed();});}
+  });
+  const at=(a,c,t,half)=>L.marker(a,{icon:L.divIcon({className:'',html:`<div class="${c}">${t}</div>`,iconAnchor:[half,half],iconSize:null}),draggable:true,zIndexOffset:500});
+  left=at(out(v.viewLeft,REACH),'edge','L',15).addTo(layer);right=at(out(v.viewRight,REACH),'edge','R',15).addTo(layer);
+  eye=at([v.lat,v.lon],'eye','',11).addTo(layer);
+  for(const [h,k] of [[left,'viewLeft'],[right,'viewRight']]){
+    h.on('drag',()=>{v[k]=aim(h.getLatLng());shape();strip();changed();});
+    h.on('dragend',()=>{h.setLatLng(out(v[k],REACH));look();});
+  }
+  eye.on('drag',()=>{const p=eye.getLatLng();moveTo(p.lat,p.lng);left.setLatLng(out(v.viewLeft,REACH));right.setLatLng(out(v.viewRight,REACH));shape();strip();});
+  eye.on('dragend',look);
+  shape();
+}
+function moveTo(lat,lon){v.lat=+lat.toFixed(6);v.lon=+lon.toFixed(6);delete v.weatherStation;changed();}
+function place(lat,lon){
+  if(v)moveTo(lat,lon);
+  else{v={lat:+lat.toFixed(6),lon:+lon.toFixed(6),eyeFeet:Number($('eye').value)||30,viewLeft:315,viewRight:45,maxElev:60,searchNm:20,roofline:[],landmarks:[]};changed();}
+  v.zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  all();look();
+}
+map.on('zoomend',()=>{if(v)drawMap();});
+map.on('click',(e)=>{
+  if(aiming){aiming=false;v.landmarks.push({name:'LANDMARK',lat:e.latlng.lat,lon:e.latlng.lng,az:aim(e.latlng),half:3});changed();all();
+    const i=$('marks').querySelectorAll('input[type=text]');i[i.length-1].select();}
+  else if(!v){if(map.getZoom()<14)return say('Zoom in closer first, so the spot is exact.',true);place(e.latlng.lat,e.latlng.lng);}
+});
+$('jump').onclick=()=>{
+  const m=/^\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s*$/.exec($('coords').value);
+  if(!m||Math.abs(m[1])>85||Math.abs(m[2])>180)return say('Coordinates look like 40.7580, -73.9855.',true);
+  map.setView([+m[1],+m[2]],18);place(+m[1],+m[2]);
+};
+
+// ---- The view from the window
+const cv=$('strip'),g=cv.getContext('2d'),LOW=-6,BINS=90;let W,H,photo=null;
+const wide=()=>norm(v.viewRight-v.viewLeft)||360, X=(az)=>norm(az-v.viewLeft)/wide()*W;
+const HIGH=()=>Math.min(90,Math.max(40,v.maxElev+6)), Y=(el)=>H-(el-LOW)/(HIGH()-LOW)*H;
+function roof(az){const at=norm(az-v.viewLeft);let m=v.roofline.length?v.roofline[0][1]:0;for(const [f,d] of v.roofline)if(at>=norm(f-v.viewLeft))m=d;return m;}
+function strip(){
+  if(!v)return;
+  W=cv.clientWidth;H=Math.round(Math.min(480,Math.max(240,W/wide()*(HIGH()-LOW))));
+  const d=devicePixelRatio||1;cv.width=W*d;cv.height=H*d;cv.style.height=H+'px';g.setTransform(d,0,0,d,0,0);
+  if(photo){const deg=wide()*photo.height/photo.width,hz=Number($('hz').value);g.drawImage(photo,0,Y(hz*deg),W,Y(-(1-hz)*deg)-Y(hz*deg));}
+  g.fillStyle='rgba(0,0,0,.45)';g.fillRect(0,0,W,Y(v.maxElev));
+  g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x++)g.lineTo(x,Y(roof(v.viewLeft+Math.min(x/W,.9999)*wide())));g.lineTo(W,H);g.closePath();
+  g.fillStyle=photo?'rgba(255,201,60,.28)':'#3b4652';g.fill();g.strokeStyle='#ffc93c';g.lineWidth=2;g.stroke();
+  g.font='12px system-ui';g.textBaseline='middle';g.lineWidth=1;
+  for(let e=0;e<HIGH();e+=10){g.strokeStyle=e?'rgba(255,255,255,.14)':'rgba(255,255,255,.7)';g.beginPath();g.moveTo(0,Y(e));g.lineTo(W,Y(e));g.stroke();g.fillStyle='#dfe6ee';g.textAlign='left';g.fillText(e+'°',4,Y(e)-8);}
+  g.textAlign='center';
+  for(const m of v.landmarks){if(norm(m.az-v.viewLeft)>wide())continue;const x=X(m.az),h=m.half/wide()*W;
+    g.fillStyle='rgba(255,140,80,.22)';g.fillRect(x-h,0,h*2,H);g.fillStyle='#ffb48a';g.fillText(m.name,Math.min(W-45,Math.max(45,x)),H-12);}
+  for(const p of planes){if(norm(p.direction-v.viewLeft)>wide()||p.elevation>HIGH()||p.elevation<LOW)continue;
+    const x=X(p.direction),y=Y(p.elevation),on=p.result==='SHOWN';g.fillStyle=on?'#ffc93c':'#aeb8c2';g.beginPath();g.arc(x,y,on?6:4,0,7);g.fill();
+    if(on)g.fillText(p.flight||p.type||'',Math.min(W-35,Math.max(35,x)),y-14);}
+}
+let lastBin=null;
+function trace(e){
+  const b=cv.getBoundingClientRect(),i=Math.min(BINS-1,Math.max(0,Math.floor((e.clientX-b.left)/b.width*BINS)));
+  const el=Math.min(v.maxElev,Math.max(0,LOW+(1-(e.clientY-b.top)/b.height)*(HIGH()-LOW)));
+  const w=wide(),bins=Array.from({length:BINS},(_,k)=>roof(v.viewLeft+(k+.5)/BINS*w));
+  const from=lastBin||[i,el],n=Math.max(1,Math.abs(i-from[0]));
+  for(let k=0;k<=n;k++)bins[Math.round(from[0]+(i-from[0])*k/n)]=Math.round((from[1]+(el-from[1])*k/n)*2)/2;
+  lastBin=[i,el];
+  v.roofline=bins.map((d,k)=>[r1(norm(v.viewLeft+k/BINS*w)),d]).filter((p,k,a)=>!k||p[1]!==a[k-1][1]);
+  strip();changed();
+}
+cv.onpointerdown=(e)=>{cv.setPointerCapture(e.pointerId);lastBin=null;trace(e);};
+cv.onpointermove=(e)=>{if(cv.hasPointerCapture(e.pointerId))trace(e);};
+cv.onpointerup=cv.onpointercancel=()=>{lastBin=null;look();};
+$('photo').onchange=async(e)=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{photo=await createImageBitmap(f);}catch{return say('This browser could not open that photo. Try a JPEG.',true);}
+  $('level').hidden=$('photoHelp').hidden=false;strip();};
+$('hz').oninput=strip;$('noPhoto').onclick=()=>{photo=null;$('level').hidden=$('photoHelp').hidden=true;strip();};
+
+// Live planes, judged by the view on screen whether or not it is saved.
+let timer,asked=0;
+async function look(){
+  clearTimeout(timer);
+  if(v&&!document.hidden){
+    const mine=++asked;
+    try{const s=await api('sky',v);if(mine!==asked)return;planes=s.aircraft;
+      const inside=planes.filter((p)=>p.direction!=null&&norm(p.direction-v.viewLeft)<=wide()),on=inside.filter((p)=>p.result==='SHOWN');
+      const why={};inside.forEach((p)=>{if(p.result!=='SHOWN')why[p.result]=(why[p.result]||0)+1;});
+      $('sky').textContent=`Right now: ${on.length} you should be able to see (yellow)`+Object.entries(why).map(([k,n])=>`, ${n} ${k}`).join('')+'.';strip();
+    }catch(e){if(mine!==asked)return;$('sky').textContent='No live planes: '+e.message;}
+  }
+  timer=setTimeout(look,10000);
+}
+
+// ---- The rest of the form
+function marks(){
+  $('marks').replaceChildren(...v.landmarks.map((m,i)=>{
+    const d=document.createElement('div');d.className='mark';
+    const n=document.createElement('input');n.type='text';n.maxLength=12;n.value=m.name;n.setAttribute('aria-label','Landmark name');n.oninput=()=>{m.name=n.value.toUpperCase();strip();changed();};
+    const w=document.createElement('input');w.type='number';w.min=1;w.max=120;w.step=.5;w.value=m.half*2;w.oninput=()=>{const x=Number(w.value)/2;if(x>=.5&&x<=60){m.half=x;strip();changed();}};
+    const l=document.createElement('label');l.append(w,' ° wide');
+    const b=document.createElement('button');b.className='btn';b.textContent='Remove';b.onclick=()=>{v.landmarks.splice(i,1);changed();all();};
+    d.append(n,l,b);return d;}));
+}
+function all(){drawMap();$('addMark').textContent=aiming?'Cancel':'Add one on the map';if(!v)return;$('eye').value=v.eyeFeet;$('top').value=v.maxElev;marks();strip();}
+$('eye').oninput=()=>{const n=Number($('eye').value);if(v&&$('eye').value&&n>=0&&n<=15000){v.eyeFeet=n;changed();}};
+$('top').oninput=()=>{const n=Number($('top').value);if(n>=5&&n<=90){v.maxElev=n;strip();changed();}};
+$('eye').onchange=$('top').onchange=look;
+$('addMark').onclick=()=>{aiming=!aiming;all();if(aiming)$('map').scrollIntoView({behavior:'smooth',block:'center'});};
+$('save').onclick=async()=>{$('save').disabled=true;try{v=(await api('view',v)).view;dirty=false;all();say('Saved. The board is using it now.');}catch(e){say(e.message,true);$('save').disabled=false;}};
+$('down').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(v,null,2)+'\n'],{type:'application/json'}));a.download='planeboard-view.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);};
+$('up').onchange=async(e)=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const n=JSON.parse(await f.text());if(typeof n.lat!=='number'||typeof n.lon!=='number'||typeof n.viewLeft!=='number'||typeof n.viewRight!=='number')throw 0;
+    v={eyeFeet:30,maxElev:60,searchNm:20,...n,roofline:n.roofline||[],landmarks:n.landmarks||[]};}
+  catch{return say('That is not a view file.',true);}
+  map.setView([v.lat,v.lon],16);changed();all();look();};
+addEventListener('resize',strip);document.addEventListener('visibilitychange',look);
+$('eye').value=30;
+api('view').then((s)=>{v=s.view;if(v)map.setView([v.lat,v.lon],15);all();look();}).catch((e)=>say(e.message,true));
+</script></body></html>

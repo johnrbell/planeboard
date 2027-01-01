@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Plane board</title>
+<style>
+html,body{margin:0;height:100%;background:#111;color:#f3efe6;font-family:system-ui,sans-serif;overflow:hidden;cursor:none}
+iframe{border:0;width:100vw;height:100vh;display:block}
+#setup{position:fixed;inset:0;background:#111;display:flex;flex-direction:column;justify-content:center;padding:0 7vw;gap:4vh}
+#setup[hidden]{display:none}
+h1{font-size:5.2vw;margin:0}p{font-size:2.3vw;margin:0;line-height:1.45}
+.steps{display:flex;gap:6vw}.steps>div{flex:1}img{width:17vw;background:#fff;border-radius:8px;margin-top:2vh}
+b{color:#ffd166}#err{color:#ff9b85}
+</style></head><body>
+<iframe id="board" src="/"></iframe>
+<div id="setup" hidden><h1 id="title"></h1><p id="err"></p>
+<div class="steps" id="steps"><div><p>1. On your phone, join the Wi-Fi network<br><b id="ssid"></b><br>Password <b id="pw"></b></p><img id="q1" alt=""></div>
+<div><p>2. If a page doesn't open, go to<br><b>10.42.0.1/admin</b><br>PIN <b id="pin"></b></p><img id="q2" alt=""></div></div>
+<div id="draw" hidden><p>On your phone, on this same Wi-Fi, go to<br><b id="addr"></b><br>PIN <b id="pin2"></b></p><img id="q3" alt=""></div></div>
+<script>
+const $=(i)=>document.getElementById(i);let zone;
+async function poll(){
+  try{
+    const s=await (await fetch('/api/screen')).json();
+    const setup=s.mode==='setup', joining=s.mode==='connecting'&&!s.wired;
+    const draw=!!s.needsView&&!joining;
+    if(zone!==undefined&&zone!==(s.zone||''))$('board').src='/'; zone=s.zone||'';
+    $('setup').hidden=!(setup||joining||draw); $('draw').hidden=!draw; $('steps').hidden=!setup; $('steps').style.display=setup?'':'none';
+    $('title').textContent=joining?'Joining '+s.target+'...':draw?'Now show me your window':"Let's get this on the Wi-Fi";
+    $('err').textContent=setup&&s.error||'';
+    if(setup){$('ssid').textContent=s.hotspot.ssid;$('pw').textContent=s.hotspot.password;$('pin').textContent=s.pin;
+      img([['q1',s.codes.join],['q2',s.codes.open]]);}
+    if(draw){$('addr').textContent=s.address;$('pin2').textContent=s.pin;img([['q3',s.codes.view]]);}
+  }catch{}
+  setTimeout(poll,3000);
+}
+function img(list){for(const [i,c] of list){$(i).hidden=!c;if(c&&$(i).src!==c)$(i).src=c;}}
+poll();
+</script></body></html>
